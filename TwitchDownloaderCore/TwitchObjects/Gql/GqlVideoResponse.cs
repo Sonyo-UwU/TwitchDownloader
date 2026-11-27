@@ -22,6 +22,15 @@
         /// </remarks>
         public string description { get; set; }
         public string status { get; set; }
+        /// <summary>
+        /// If the video is of a past broadcast, it's an ARCHIVE.
+        /// When the video is a subsection of a past broadcast, it's a HIGHLIGHT.
+        /// (Legacy) When the video is directly uploaded to Twitch via the upload tool, it's an UPLOAD.
+        /// When the video is directly uploaded to Twitch via the video manager, it's a PREMIERE_UPLOAD.
+        /// When a video has been premiered on Twitch and is saved, it's a PAST_PREMIERE.
+        /// </summary>
+        public string broadcastType { get; set; }
+        public string seekPreviewsURL { get; set; }
     }
 
     public class VideoData

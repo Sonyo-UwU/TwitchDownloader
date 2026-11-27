@@ -9,6 +9,7 @@ using TwitchDownloaderCore.Options;
 using TwitchDownloaderCore.Services;
 using TwitchDownloaderCore.Tools;
 using TwitchDownloaderCore.TwitchObjects.Gql;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace TwitchDownloaderCore
 {
@@ -69,7 +70,7 @@ namespace TwitchDownloaderCore
 
                 GqlVideoChapterResponse videoChapterResponse = await TwitchHelper.GetOrGenerateVideoChapters(downloadOptions.Id, videoInfoResponse.data.video, _progress);
 
-                var (allQualityPaths, qualityPlaylist) = await GetQualityPlaylist();
+                var (allQualityPaths, qualityPlaylist) = await GetQualityPlaylist(videoInfoResponse.data.video);
 
                 var playlistUrl = qualityPlaylist.Path;
                 var baseUrl = new Uri(playlistUrl[..(playlistUrl.LastIndexOf('/') + 1)], UriKind.Absolute);
@@ -672,7 +673,26 @@ namespace TwitchDownloaderCore
             return new Range(startIndex, endIndex);
         }
 
-        private async Task<(string[] allQualityPaths, M3U8.Stream qualityPlaylist)> GetQualityPlaylist()
+        private record DefaultResolution
+        {
+            public string Name { get; set; }
+            public string Resolution { get; set; }
+            public int Framerate { get; set; }
+        }
+
+        private static readonly Dictionary<string, DefaultResolution> _defaultResolutions = new() {
+            { "chunked", new() { Name = "chunked", Resolution = "3841x2161", Framerate = 60 } }, // Fake resolution to get sorted first
+            { "2160p60", new() { Name = "2160p60", Resolution = "3840x2160", Framerate = 60 } },
+            { "1440p60", new() { Name = "1440p60", Resolution = "2560x1440", Framerate = 60 } },
+            { "1080p60", new() { Name = "1080p60", Resolution = "1920x1080", Framerate = 60 } },
+            { "720p60", new() { Name = "720p60", Resolution = "1280x720", Framerate = 60 } },
+            { "480p30", new() { Name = "480p", Resolution = "854x480", Framerate = 30 } },
+            { "360p30", new() { Name = "360p", Resolution = "640x360", Framerate = 30 } },
+            { "160p30", new() { Name = "160p", Resolution = "284x160", Framerate = 30 } },
+            { "audio_only", new() { Name = "Audio Only", Resolution = "0x0", Framerate = 0 } },
+        };
+
+        private async Task<(string[] allQualityPaths, M3U8.Stream qualityPlaylist)> GetQualityPlaylist(VideoInfo videoInfo)
         {
             GqlVideoTokenResponse accessToken = await TwitchHelper.GetVideoToken(downloadOptions.Id, downloadOptions.Oauth);
 
@@ -684,7 +704,63 @@ namespace TwitchDownloaderCore
             var playlistString = await TwitchHelper.GetVideoPlaylist(downloadOptions.Id, accessToken.data.videoPlaybackAccessToken.value, accessToken.data.videoPlaybackAccessToken.signature);
             if (playlistString.Contains("vod_manifest_restricted") || playlistString.Contains("unauthorized_entitlements"))
             {
-                throw new NullReferenceException("Insufficient access to VOD, OAuth may be required.");
+                _progress.LogError("Insufficient access to VOD. Attempting workaround...");
+                
+                if (!string.IsNullOrEmpty(videoInfo.seekPreviewsURL))
+                {
+                    var fakePlaylist = new StringBuilder();
+                    fakePlaylist.AppendLine("#EXTM3U");
+
+                    var currentURL = new Uri(videoInfo.seekPreviewsURL);
+                    var domain = currentURL.Host;
+                    var paths = currentURL.AbsolutePath.Split('/');
+                    var vodSpecialId = paths[Array.FindIndex(paths, x => x.Contains("storyboards")) - 1];
+
+                    // There might be other qualities with different framerates/unusual resolutions, but we can't test every possibility, at least try what the user set
+                    var qualityStringMatch = VideoQualities.UserQualityStringRegex.Match(downloadOptions.Quality);
+                    DefaultResolution userResolution = null;
+                    if (qualityStringMatch.Success)
+                    {
+                        var desiredWidth = qualityStringMatch.Groups["Width"];
+                        var desiredHeight = qualityStringMatch.Groups["Height"];
+                        var desiredFramerate = qualityStringMatch.Groups["Framerate"];
+
+                        if (desiredHeight.Success)
+                        {
+                            userResolution = new()
+                            {
+                                Resolution = desiredWidth.Success ? $"{desiredWidth.Value}x{desiredHeight.Value}" : $"{Math.Round(int.Parse(desiredHeight.Value) * 16.0f / 9)}x{desiredHeight.Value}",
+                                Framerate = desiredFramerate.Success ? int.Parse(desiredFramerate.Value) : 60,
+                                Name = desiredFramerate.Success ? $"{desiredHeight.Value}p{desiredFramerate.Value}" : $"{desiredHeight.Value}p"
+                            };
+                        }
+                    }
+
+                    var allResolutions = userResolution is null || _defaultResolutions.ContainsKey(downloadOptions.Quality) ? _defaultResolutions : _defaultResolutions.Append(new KeyValuePair<string, DefaultResolution>(downloadOptions.Quality, userResolution));
+
+                    foreach (var (resKey, resValue) in _defaultResolutions.Append(new KeyValuePair<string, DefaultResolution>(downloadOptions.Quality, userResolution)))
+                    {
+                        var playlistUrl = videoInfo.broadcastType switch
+                        {
+                            "HIGHLIGHT" => $"https://{domain}/{vodSpecialId}/{resKey}/highlight-{downloadOptions.Id}.m3u8",
+                            "UPLOAD" => $"https://{domain}/{videoInfo.owner.login}/{downloadOptions.Id}/{vodSpecialId}/{resKey}/index-dvr.m3u8",
+                            _ => $"https://{domain}/{vodSpecialId}/{resKey}/index-dvr.m3u8"
+                        };
+
+                        if ((await _httpClient.GetAsync(playlistUrl, HttpCompletionOption.ResponseHeadersRead)).IsSuccessStatusCode)
+                        {
+                            var variantSource = resKey == "chunked" ? "source" : "transcode";
+                            fakePlaylist.AppendLine($"#EXT-X-STREAM-INF:BANDWIDTH=0,CODECS=\"\",RESOLUTION={resValue.Resolution},FRAME-RATE={resValue.Framerate},STABLE-VARIANT-ID=\"{resKey}\",IVS-NAME=\"{resValue.Name}\",IVS-VARIANT-SOURCE=\"{variantSource}\"");
+                            fakePlaylist.AppendLine(playlistUrl);
+                        }
+                    }
+
+                    playlistString = fakePlaylist.ToString();
+                }
+                else
+                {
+                    throw new NullReferenceException("Insufficient access to VOD, OAuth may be required.");
+                }
             }
 
             var m3u8 = M3U8.Parse(playlistString);
