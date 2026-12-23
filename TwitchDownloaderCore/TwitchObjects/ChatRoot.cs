@@ -39,7 +39,8 @@ namespace TwitchDownloaderCore.TwitchObjects
                 bio = bio,
                 created_at = created_at,
                 updated_at = updated_at,
-                logo = logo
+                logo = logo,
+                pronouns = pronouns
             };
         }
     }
