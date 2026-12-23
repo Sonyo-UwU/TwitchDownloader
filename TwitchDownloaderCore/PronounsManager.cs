@@ -53,47 +53,5 @@ namespace TwitchDownloaderCore
             var second = pronouns.alt_pronoun_id is not null ? _pronouns[pronouns.alt_pronoun_id].subject : (pronoun.singular ? null : pronoun.@object);
             return second is not null ? $"{first}/{second}" : first;
         }
-
-
-        /*
-
-        // Please use event listeners to run functions.
-        document.addEventListener('onLoad', async function (obj) {
-            window.allPronouns = await fetch('https://api.pronouns.alejo.io/v1/pronouns').then(r => r.json());
-            window.pronounsMap = new Map();
-        });
-
-        document.addEventListener('onEventReceived', async function (obj) {
-            const displayName = obj.detail.tags['display-name'];
-            const userPronouns = await getPronouns(displayName.toLowerCase());
-            if (!userPronouns)
-                return;
-
-            const allMessages = document.getElementById('log').querySelectorAll(`[data-from=${displayName}]`);
-            if (allMessages.length <= 0)
-                return;
-
-            const span = allMessages.values().toArray().at(-1).getElementsByClassName('pronouns')[0];
-            span.textContent = userPronouns;
-            span.style.display = 'unset';
-        });
-
-        async function getPronouns(login) {
-            if (window.pronounsMap.has(login))
-                return window.pronounsMap.get(login);
-
-            let result = null;
-            const userPronouns = await fetch('https://api.pronouns.alejo.io/v1/users/' + login).then(r => r.json()).catch(() => {});
-            if (userPronouns) {
-                const pronounsObj = window.allPronouns[userPronouns.pronoun_id];
-                const first = pronounsObj.subject;
-                const second = userPronouns.alt_pronoun_id ? allPronouns[userPronouns.alt_pronoun_id].subject : (pronounsObj.singular ? null : pronounsObj.object);
-                result = second ? `${first}/${second}` : first;
-            }
-            window.pronounsMap.set(login, result);
-            return result;
-        }
-
-         */
     }
 }
