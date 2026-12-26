@@ -2,8 +2,7 @@
   "profiles": {
     "TwitchDownloaderCLI": {
       "commandName": "Project",
-      //"commandLineArgs": "videodownload --id 2916167409 -e 1m --collision Overwrite --output \"D:/Projets C#/temp/temp/test.mp4\""
-      "commandLineArgs": "videodownload --id 2943397371 -e 1m --collision Overwrite --output \"D:/Projets C#/temp/temp/test.mp4\""
+      "commandLineArgs": "chatrender -i chat.json --badge-filter 255 -o chat.mp4"
     },
     "WSL": {
       "commandName": "WSL2",
