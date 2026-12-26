@@ -114,7 +114,7 @@ namespace TwitchDownloaderWPF
                     if (!string.IsNullOrEmpty(videoInfo.seekPreviewsURL))
                     {
                         playlistString = TwitchHelper.GenerateUnauthorizedVideoPlaylist(videoInfo, accessToken, videoId);
-                        AppendLog(Translations.Strings.ErrorLog + "Restricted VOD access. Source quality and video sizes can not be determined.");
+                        AppendLog(Translations.Strings.WarningLog + Translations.Strings.RestrictedVodUndeterminableInfo);
                     }
                     else
                     {
