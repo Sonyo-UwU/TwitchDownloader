@@ -672,9 +672,6 @@ namespace TwitchDownloaderCore
             return new Range(startIndex, endIndex);
         }
 
-        [GeneratedRegex(@"(?:^|\s)(?<Height>\d{3,4})p(?<Framerate>\d{1,3})?(?<Portrait>-portrait)?(?:$|\s)", RegexOptions.IgnoreCase)]
-        internal static partial Regex QualityKeyRegex { get; }
-
         private async Task<(string[] allQualityPaths, M3U8.Stream qualityPlaylist)> GetQualityPlaylist(VideoInfo videoInfo)
         {
             GqlVideoTokenResponse accessToken = await TwitchHelper.GetVideoToken(downloadOptions.Id, downloadOptions.Oauth);
@@ -687,8 +684,6 @@ namespace TwitchDownloaderCore
             var playlistString = await TwitchHelper.GetVideoPlaylist(downloadOptions.Id, accessToken.data.videoPlaybackAccessToken.value, accessToken.data.videoPlaybackAccessToken.signature);
             if (playlistString.Contains("vod_manifest_restricted") || playlistString.Contains("unauthorized_entitlements"))
             {
-                _progress.LogWarning("Insufficient access to VOD. Attempting workaround...");
-                
                 if (!string.IsNullOrEmpty(videoInfo.seekPreviewsURL))
                 {
                     playlistString = TwitchHelper.GenerateUnauthorizedVideoPlaylist(videoInfo, accessToken.data.videoPlaybackAccessToken, downloadOptions.Id);
