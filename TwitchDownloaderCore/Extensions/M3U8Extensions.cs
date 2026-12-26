@@ -40,6 +40,12 @@ namespace TwitchDownloaderCore.Extensions
                 return streamInfo.IvsName;
             }
 
+            // Restricted VOD source quality
+            if (streamInfo.Resolution.Height > 2160 && streamInfo.StableVariantId == "chunked" && streamInfo.Bandwidth == 0)
+            {
+                return "Source";
+            }
+
             if (ResolutionFramerateRegex.IsMatch(streamInfo.StableVariantId))
             {
                 return streamInfo.StableVariantId;

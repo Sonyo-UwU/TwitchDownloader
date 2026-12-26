@@ -9,6 +9,7 @@ using System.Security;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using TwitchDownloaderCore.Chat;
@@ -126,6 +127,89 @@ namespace TwitchDownloaderCore
                 ex = ex.InnerException;
             }
             return false;
+        }
+
+        [GeneratedRegex(@"(?:^|\s)(?<Height>\d{3,4})p(?<Framerate>\d{1,3})?(?<Portrait>-portrait)?(?:$|\s)", RegexOptions.IgnoreCase)]
+        private static partial Regex QualityKeyRegex { get; }
+
+        public static string GenerateUnauthorizedVideoPlaylist(VideoInfo videoInfo, VideoPlaybackAccessToken accessToken, long videoId)
+        {
+            var fakePlaylist = new StringBuilder();
+            fakePlaylist.AppendLine("#EXTM3U");
+
+            var currentURL = new Uri(videoInfo.seekPreviewsURL);
+            var domain = currentURL.Host;
+            var paths = currentURL.AbsolutePath.Split('/');
+            var vodSpecialId = paths[Array.FindIndex(paths, x => x.Contains("storyboards")) - 1];
+
+            var restrictedQualities = JsonNode.Parse(accessToken.value)["chansub"]["restricted_bitrates"].AsArray().GetValues<string>();
+            foreach (var qualityKey in restrictedQualities)
+            {
+                string resolution;
+                int? framerate;
+                string name;
+
+                // Deduce info as best we can based on the quality key
+                var qualityMatch = QualityKeyRegex.Match(qualityKey);
+                if (qualityMatch.Success)
+                {
+                    var matchedFramerate = qualityMatch.Groups["Framerate"];
+
+                    var isPortrait = qualityMatch.Groups["Portrait"].Success;
+                    var height = int.Parse(qualityMatch.Groups["Height"].Value);
+
+                    // If no framerate, assume 60 above 720p and 30 below
+                    framerate = matchedFramerate.Success ? int.Parse(matchedFramerate.Value) : (height >= 720 ? 60 : 30);
+
+                    // Assume 16:9 for landscape, 9:16 for portrait
+                    var width = Math.Round(height * 16.0f / 9);
+
+                    // On portrait, 1080p means width=1080
+                    resolution = isPortrait ? $"{height}x{width}" : $"{width}x{height}";
+
+                    name = matchedFramerate.Success ? $"{height}p{matchedFramerate.Value}" : $"{height}p";
+                    if (isPortrait)
+                    {
+                        name += "-portrait";
+                    }
+                }
+                else if (qualityKey == "audio_only")
+                {
+                    resolution = null;
+                    framerate = null;
+                    name = "Audio Only";
+                }
+                else if (qualityKey == "chunked")
+                {
+                    // Fake resolution to get sorted first
+                    resolution = "3841x2161";
+                    framerate = 60;
+                    name = "chunked";
+                }
+                else
+                {
+                    resolution = null;
+                    framerate = null;
+                    name = qualityKey;
+                }
+
+
+                // Build the path url
+                var playlistUrl = videoInfo.broadcastType switch
+                {
+                    "HIGHLIGHT" => $"https://{domain}/{vodSpecialId}/{qualityKey}/highlight-{videoId}.m3u8",
+                    "UPLOAD" => $"https://{domain}/{videoInfo.owner.login}/{videoId}/{vodSpecialId}/{qualityKey}/index-dvr.m3u8",
+                    _ => $"https://{domain}/{vodSpecialId}/{qualityKey}/index-dvr.m3u8"
+                };
+
+                var variantSource = qualityKey == "chunked" ? "source" : "transcode";
+                var resolutionKeyValue = resolution is null ? "" : $",RESOLUTION={resolution}";
+                var framerateKeyValue = framerate is null ? "" : $",FRAME-RATE={framerate}";
+                fakePlaylist.AppendLine($"#EXT-X-STREAM-INF:BANDWIDTH=0,CODECS=\"\"{resolutionKeyValue}{framerateKeyValue},STABLE-VARIANT-ID=\"{qualityKey}\",IVS-NAME=\"{name}\",IVS-VARIANT-SOURCE=\"{variantSource}\"");
+                fakePlaylist.AppendLine(playlistUrl);
+            }
+
+            return fakePlaylist.ToString();
         }
 
         public static async Task<GqlClipResponse> GetClipInfo(object clipId)

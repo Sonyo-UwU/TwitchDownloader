@@ -9,7 +9,6 @@ using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using TwitchDownloaderCore;
-using TwitchDownloaderCore.Extensions;
 using TwitchDownloaderCore.Models;
 using TwitchDownloaderCore.Models.Interfaces;
 using TwitchDownloaderCore.Options;
@@ -95,13 +94,11 @@ namespace TwitchDownloaderWPF
                 Task<GqlVideoResponse> taskVideoInfo = TwitchHelper.GetVideoInfo(videoId);
                 Task<GqlVideoTokenResponse> taskAccessToken = TwitchHelper.GetVideoToken(videoId, TextOauth.Text);
                 await Task.WhenAll(taskVideoInfo, taskAccessToken);
+                var videoInfo = taskVideoInfo.Result.data.video;
+                var accessToken = taskAccessToken.Result.data.videoPlaybackAccessToken
+                    ?? throw new NullReferenceException("Invalid VOD, deleted/expired VOD possibly?");
 
-                if (taskAccessToken.Result.data.videoPlaybackAccessToken is null)
-                {
-                    throw new NullReferenceException("Invalid VOD, deleted/expired VOD possibly?");
-                }
-
-                var thumbUrl = taskVideoInfo.Result.data.video.thumbnailURLs.FirstOrDefault();
+                var thumbUrl = videoInfo.thumbnailURLs.FirstOrDefault();
                 if (!ThumbnailService.TryGetThumb(thumbUrl, out var image))
                 {
                     AppendLog(Translations.Strings.ErrorLog + Translations.Strings.UnableToFindThumbnail);
@@ -111,10 +108,18 @@ namespace TwitchDownloaderWPF
 
                 comboQuality.Items.Clear();
 
-                var playlistString = await TwitchHelper.GetVideoPlaylist(videoId, taskAccessToken.Result.data.videoPlaybackAccessToken.value, taskAccessToken.Result.data.videoPlaybackAccessToken.signature);
+                var playlistString = await TwitchHelper.GetVideoPlaylist(videoId, accessToken.value, accessToken.signature);
                 if (playlistString.Contains("vod_manifest_restricted") || playlistString.Contains("unauthorized_entitlements"))
                 {
-                    throw new NullReferenceException(Translations.Strings.InsufficientAccessMayNeedOauth);
+                    if (!string.IsNullOrEmpty(videoInfo.seekPreviewsURL))
+                    {
+                        playlistString = TwitchHelper.GenerateUnauthorizedVideoPlaylist(videoInfo, accessToken, videoId);
+                        AppendLog(Translations.Strings.ErrorLog + "Restricted VOD access. Source quality and video sizes can not be determined.");
+                    }
+                    else
+                    {
+                        throw new NullReferenceException(Translations.Strings.InsufficientAccessMayNeedOauth);
+                    }
                 }
 
                 var videoPlaylist = M3U8.Parse(playlistString);
@@ -129,11 +134,11 @@ namespace TwitchDownloaderWPF
 
                 comboQuality.SelectedIndex = 0;
 
-                vodLength = TimeSpan.FromSeconds(taskVideoInfo.Result.data.video.lengthSeconds);
-                textStreamer.Text = taskVideoInfo.Result.data.video.owner?.displayName ?? Translations.Strings.UnknownUser;
-                streamerId = taskVideoInfo.Result.data.video.owner?.id;
-                textTitle.Text = taskVideoInfo.Result.data.video.title;
-                var videoCreatedAt = taskVideoInfo.Result.data.video.createdAt;
+                vodLength = TimeSpan.FromSeconds(videoInfo.lengthSeconds);
+                textStreamer.Text = videoInfo.owner?.displayName ?? Translations.Strings.UnknownUser;
+                streamerId = videoInfo.owner?.id;
+                textTitle.Text = videoInfo.title;
+                var videoCreatedAt = videoInfo.createdAt;
                 textCreatedAt.Text = Settings.Default.UTCVideoTime ? videoCreatedAt.ToString(CultureInfo.CurrentCulture) : videoCreatedAt.ToLocalTime().ToString(CultureInfo.CurrentCulture);
                 currentVideoTime = Settings.Default.UTCVideoTime ? videoCreatedAt : videoCreatedAt.ToLocalTime();
                 var urlTimeCodeMatch = TwitchRegex.UrlTimeCode.Match(textUrl.Text);
@@ -167,8 +172,8 @@ namespace TwitchDownloaderWPF
                 numEndMinute.Value = vodLength.Minutes;
                 numEndSecond.Value = vodLength.Seconds;
                 labelLength.Text = vodLength.ToString("c");
-                viewCount = taskVideoInfo.Result.data.video.viewCount;
-                game = taskVideoInfo.Result.data.video.game?.displayName ?? Translations.Strings.UnknownGame;
+                viewCount = videoInfo.viewCount;
+                game = videoInfo.game?.displayName ?? Translations.Strings.UnknownGame;
 
                 UpdateVideoSizeEstimates();
 
